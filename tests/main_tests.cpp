@@ -82,6 +82,31 @@ TEST(MainInputTest, RetriesInvalidInt64Input)
               string::npos);
 }
 
+TEST(MainInputTest, RetriesBelowMinimumIntThenAcceptsIntMinimum)
+{
+    ConsoleRedirect console(
+        "-2147483649\n" + to_string(numeric_limits<int>::min()) + "\n");
+    int value = 0;
+
+    ASSERT_TRUE(readInteger("Number: ", value));
+
+    EXPECT_EQ(value, numeric_limits<int>::min());
+    EXPECT_NE(console.output().find("Please enter a whole number."), string::npos);
+}
+
+TEST(MainInputTest, RetriesInt64OverflowThenAcceptsInt64Maximum)
+{
+    ConsoleRedirect console(
+        "9223372036854775808\n9223372036854775807\n");
+    int64_t value = 0;
+
+    ASSERT_TRUE(readInt64("Cost: ", value));
+
+    EXPECT_EQ(value, numeric_limits<int64_t>::max());
+    EXPECT_NE(console.output().find("Please enter a whole number of cents."),
+              string::npos);
+}
+
 TEST(MainInputTest, RetriesInvalidStatusChoice)
 {
     ConsoleRedirect console("4\n3\n");
@@ -120,6 +145,244 @@ TEST(MainUiTest, RegistersEachVehicleTypeAndRetriesAnInvalidType)
     EXPECT_NE(console.output().find("Choose 1, 2, or 3."), string::npos);
 }
 
+TEST(MainUiTest, RegistrationRetriesAtEachInvalidField)
+{
+    ConsoleRedirect console(
+        "1\n\nVIN-RETRY\n\nHonda\n\nAccord\nnot-a-year\n-2021\n2021\n"
+        "not-mileage\n-100\n1000\n\n");
+    FleetManager fleet;
+
+    EXPECT_TRUE(registerVehicle(fleet));
+    const Vehicle* vehicle = fleet.findVehicle("VIN-RETRY");
+    ASSERT_NE(vehicle, nullptr);
+    EXPECT_EQ(vehicle->getYear(), 2021);
+    EXPECT_EQ(vehicle->getMileage(), 1000);
+
+    const string output = console.output();
+    EXPECT_NE(output.find("VIN must not be blank."), string::npos);
+    EXPECT_NE(output.find("Make must not be blank."), string::npos);
+    EXPECT_NE(output.find("Model must not be blank."), string::npos);
+    EXPECT_NE(output.find("Year must not be negative."), string::npos);
+    EXPECT_NE(output.find("Initial mileage must not be negative."), string::npos);
+    EXPECT_NE(output.find("Please enter a whole number."), string::npos);
+    EXPECT_NE(output.find("Please enter a whole number."),
+              output.rfind("Please enter a whole number."));
+}
+
+TEST(MainUiTest, RegistrationRetriesDuplicateVinWithoutLeavingVinPrompt)
+{
+    ConsoleRedirect console(
+        "1\nVIN-TAKEN\nVIN-NEW\nHonda\nCivic\n2024\n0\n\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-TAKEN", "Toyota", "Camry", 2021, 10000));
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_NE(fleet.findVehicle("VIN-TAKEN"), nullptr);
+    EXPECT_NE(fleet.findVehicle("VIN-NEW"), nullptr);
+    EXPECT_NE(console.output().find("A vehicle with this VIN is already registered."),
+              string::npos);
+    EXPECT_LT(console.output().find("A vehicle with this VIN is already registered."),
+              console.output().find("Make: "));
+}
+
+TEST(MainUiTest, ApplicationContinuesRegistrationAfterBlankVin)
+{
+    ConsoleRedirect console(
+        "2\n1\n\nVIN-VALID\nToyota\nCamry\n2021\n10000\n\n1\n8\n");
+
+    EXPECT_EQ(vehicle_fleet_application_main(), 0);
+
+    const string output = console.output();
+    EXPECT_NE(output.find("VIN must not be blank."), string::npos);
+    EXPECT_NE(output.find("Vehicle registered."), string::npos);
+    EXPECT_NE(output.find("Vehicle | 2021 Toyota Camry | VIN: VIN-VALID"),
+              string::npos);
+    EXPECT_NE(output.find("Exiting."), string::npos);
+}
+
+TEST(MainUiTest, RegistrationReturnsFalseWhenInputEndsBeforeVehicleType)
+{
+    ConsoleRedirect console("");
+    FleetManager fleet;
+
+    EXPECT_FALSE(registerVehicle(fleet));
+    EXPECT_TRUE(fleet.listVehicles().empty());
+}
+
+TEST(MainUiTest, RegistrationRetriesMalformedAndOutOfRangeVehicleTypes)
+{
+    ConsoleRedirect console(
+        "not-a-type\n2147483648\n-1\n3\nVIN-VAN\nHonda\nOdyssey\n2023\n"
+        "30000\nPLATE-V\n");
+    FleetManager fleet;
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_NE(dynamic_cast<const Van*>(fleet.findVehicle("VIN-VAN")), nullptr);
+    EXPECT_NE(console.output().find("Please enter a whole number."), string::npos);
+    EXPECT_NE(console.output().find("Choose 1, 2, or 3."), string::npos);
+}
+
+TEST(MainUiTest, RegistrationReturnsFalseWhenInputEndsAfterVehicleType)
+{
+    ConsoleRedirect console("1\n");
+    FleetManager fleet;
+
+    EXPECT_FALSE(registerVehicle(fleet));
+    EXPECT_TRUE(fleet.listVehicles().empty());
+}
+
+TEST(MainUiTest, RegistrationRetriesWhitespaceOnlyVin)
+{
+    ConsoleRedirect console(
+        "1\n \t \nVIN-WHITESPACE\nToyota\nCamry\n2024\n0\n\n");
+    FleetManager fleet;
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_NE(fleet.findVehicle("VIN-WHITESPACE"), nullptr);
+    EXPECT_NE(console.output().find("VIN must not be blank."), string::npos);
+}
+
+TEST(MainUiTest, RegistrationRetriesRepeatedDuplicateVins)
+{
+    ConsoleRedirect console(
+        "1\nVIN-EXISTING\nVIN-EXISTING\nVIN-NEW\nHonda\nCivic\n2024\n100\n\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-EXISTING", "Toyota", "Camry", 2021, 10000));
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_EQ(fleet.listVehicles().size(), 2u);
+    EXPECT_NE(fleet.findVehicle("VIN-NEW"), nullptr);
+    const string output = console.output();
+    const string message = "A vehicle with this VIN is already registered.";
+    EXPECT_NE(output.find(message), string::npos);
+    EXPECT_NE(output.find(message), output.rfind(message));
+}
+
+TEST(MainUiTest, RegistrationReturnsFalseWhenInputEndsAfterVin)
+{
+    ConsoleRedirect console("1\nVIN-NO-MAKE\n");
+    FleetManager fleet;
+
+    EXPECT_FALSE(registerVehicle(fleet));
+    EXPECT_TRUE(fleet.listVehicles().empty());
+}
+
+TEST(MainUiTest, RegistrationDoesNotAddVehicleWhenInputEndsAtOptionalPlate)
+{
+    ConsoleRedirect console(
+        "1\nVIN-NO-PLATE\nHonda\nCivic\n2024\n0\n");
+    FleetManager fleet;
+
+    EXPECT_FALSE(registerVehicle(fleet));
+    EXPECT_TRUE(fleet.listVehicles().empty());
+    EXPECT_EQ(console.output().find("Vehicle registered."), string::npos);
+}
+
+TEST(MainUiTest, RegistrationRetriesWhitespaceOnlyMake)
+{
+    ConsoleRedirect console(
+        "1\nVIN-MAKE\n \t \nToyota\nCamry\n2024\n0\n\n");
+    FleetManager fleet;
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_EQ(fleet.findVehicle("VIN-MAKE")->getMake(), "Toyota");
+    EXPECT_NE(console.output().find("Make must not be blank."), string::npos);
+}
+
+TEST(MainUiTest, RegistrationRetriesWhitespaceOnlyModel)
+{
+    ConsoleRedirect console(
+        "1\nVIN-MODEL\nToyota\n \t \nCamry\n2024\n0\n\n");
+    FleetManager fleet;
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_EQ(fleet.findVehicle("VIN-MODEL")->getModel(), "Camry");
+    EXPECT_NE(console.output().find("Model must not be blank."), string::npos);
+}
+
+TEST(MainUiTest, RegistrationRejectsYearAboveIntRangeThenAcceptsZero)
+{
+    ConsoleRedirect console(
+        "1\nVIN-YEAR-ZERO\nToyota\nCamry\n2147483648\n0\n0\n\n");
+    FleetManager fleet;
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_EQ(fleet.findVehicle("VIN-YEAR-ZERO")->getYear(), 0);
+    EXPECT_NE(console.output().find("Please enter a whole number."), string::npos);
+}
+
+TEST(MainUiTest, RegistrationAcceptsMaximumIntYear)
+{
+    ConsoleRedirect console(
+        "1\nVIN-YEAR-MAX\nToyota\nCamry\n"
+        + to_string(numeric_limits<int>::max()) + "\n0\n0\n\n");
+    FleetManager fleet;
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_EQ(fleet.findVehicle("VIN-YEAR-MAX")->getYear(),
+              numeric_limits<int>::max());
+}
+
+TEST(MainUiTest, RegistrationRejectsMileageAboveIntRangeThenAcceptsZero)
+{
+    ConsoleRedirect console(
+        "1\nVIN-MILEAGE-ZERO\nToyota\nCamry\n2024\n2147483648\n0\n\n");
+    FleetManager fleet;
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_EQ(fleet.findVehicle("VIN-MILEAGE-ZERO")->getMileage(), 0);
+    EXPECT_NE(console.output().find("Please enter a whole number."), string::npos);
+}
+
+TEST(MainUiTest, RegistrationAcceptsMaximumIntMileage)
+{
+    ConsoleRedirect console(
+        "1\nVIN-MILEAGE-MAX\nToyota\nCamry\n2024\n"
+        + to_string(numeric_limits<int>::max()) + "\n\n");
+    FleetManager fleet;
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_EQ(fleet.findVehicle("VIN-MILEAGE-MAX")->getMileage(),
+              numeric_limits<int>::max());
+}
+
+TEST(MainUiTest, RegistrationRejectsMinimumIntMileageThenAcceptsZero)
+{
+    ConsoleRedirect console(
+        "1\nVIN-MILEAGE-MIN\nToyota\nCamry\n2024\n-2147483648\n0\n\n");
+    FleetManager fleet;
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_EQ(fleet.findVehicle("VIN-MILEAGE-MIN")->getMileage(), 0);
+    EXPECT_NE(console.output().find("Initial mileage must not be negative."),
+              string::npos);
+}
+
+TEST(MainUiTest, RegistrationPreservesWhitespaceInOptionalLicensePlate)
+{
+    ConsoleRedirect console(
+        "1\nVIN-PLATE\nToyota\nCamry\n2024\n0\n  PLATE-42  \n");
+    FleetManager fleet;
+
+    ASSERT_TRUE(registerVehicle(fleet));
+
+    EXPECT_EQ(fleet.findVehicle("VIN-PLATE")->getLicensePlate(),
+              "  PLATE-42  ");
+}
+
 TEST(MainUiTest, RegistersListsAndExits)
 {
     ConsoleRedirect console(
@@ -132,7 +395,7 @@ TEST(MainUiTest, RegistersListsAndExits)
     EXPECT_NE(output.find("Vehicle registered."), string::npos);
     EXPECT_NE(output.find("Vehicle | 2021 Toyota Camry | VIN: VIN-001"),
               string::npos);
-    EXPECT_NE(output.find("Goodbye."), string::npos);
+    EXPECT_NE(output.find("Exiting."), string::npos);
 }
 
 TEST(MainUiTest, ReportsInvalidMenuChoiceAndUnknownVehicle)
@@ -147,7 +410,7 @@ TEST(MainUiTest, ReportsInvalidMenuChoiceAndUnknownVehicle)
     EXPECT_NE(output.find("No vehicle is registered with that VIN."),
               string::npos);
     EXPECT_EQ(output.find("Vehicle removed."), string::npos);
-    EXPECT_NE(output.find("Goodbye."), string::npos);
+    EXPECT_NE(output.find("Exiting."), string::npos);
 }
 
 TEST(MainUiTest, ListsVehiclesThatNeedService)
@@ -170,7 +433,7 @@ TEST(MainUiTest, ReportsDuplicateVinAndInvalidServiceDate)
 {
     ConsoleRedirect console(
         "2\n1\nVIN-DUP\nToyota\nCamry\n2021\n10000\n\n"
-        "2\n2\nVIN-DUP\nFord\nF-150\n2022\n20000\n\n"
+        "2\n2\nVIN-DUP\nVIN-OTHER\nFord\nF-150\n2022\n20000\n\n"
         "5\nVIN-DUP\nMR-INVALID\nOil and Filter Change\n2025-02-30\n"
         "10000\n5000\n"
         "8\n");

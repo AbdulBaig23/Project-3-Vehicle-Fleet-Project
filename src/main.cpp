@@ -1,4 +1,5 @@
 #include "FleetManager.h"
+#include "Checker.h"
 #include "Sedan.h"
 #include "ServiceDate.h"
 #include "Truck.h"
@@ -8,62 +9,11 @@
 #include <exception>
 #include <iomanip>
 #include <iostream>
-#include <limits>
 #include <memory>
-#include <sstream>
 #include <string>
 #include <utility>
 
 using namespace std;
-
-// Reads line into a string; true if input succeeds, false if input ends (Ex. EOF, Ctrl+Z)
-bool readLine(const string& prompt, string& value)
-{
-    cout << prompt;
-    return static_cast<bool>(getline(cin, value));
-}
-
-// Checks for valid int input
-bool readInteger(const string& prompt, int& value)
-{
-    while (true) {
-        string input;
-        if (!readLine(prompt, input)) {
-            return false;
-        }
-
-        istringstream parser(input);
-        long long parsed = 0;
-        char extra = '\0';
-        if (parser >> parsed && !(parser >> extra)
-            && parsed >= numeric_limits<int>::min()
-            && parsed <= numeric_limits<int>::max()) {
-            value = static_cast<int>(parsed);
-            return true;
-        }
-        cout << "Please enter a whole number.\n";
-    }
-}
-
-// Similar to readInteger(), but stores a larger integer value, used for service costs in cents
-bool readInt64(const string& prompt, int64_t& value)
-{
-    while (true) {
-        string input;
-        if (!readLine(prompt, input)) {
-            return false;
-        }
-
-        istringstream parser(input);
-        long long parsed = 0;
-        char extra = '\0';
-        if (parser >> parsed && !(parser >> extra)) {
-            value = static_cast<int64_t>(parsed);
-            return true;
-        }
-        cout << "Please enter a whole number of cents.\n";
-    }
-}
 
 // Converts VehicleStatus value to a readable vehicle status
 const char* statusName(VehicleStatus status)
@@ -74,25 +24,6 @@ const char* statusName(VehicleStatus status)
     case VehicleStatus::OUT_OF_SERVICE: return "Out of service";
     }
     return "Unknown";
-}
-
-// Reads a number choice, then converts that choice to its corresponding vehicle status
-bool readStatus(VehicleStatus& status)
-{
-    int choice = 0;
-    while (true) {
-        cout << "1. Available\n2. In service\n3. Out of service\n";
-        if (!readInteger("Status: ", choice)) {
-            return false;
-        }
-        if (choice >= 1 && choice <= 3) {
-            status = choice == 1 ? VehicleStatus::AVAILABLE
-                : choice == 2 ? VehicleStatus::IN_SERVICE
-                : VehicleStatus::OUT_OF_SERVICE;
-            return true;
-        }
-        cout << "Choose 1, 2, or 3.\n";
-    }
 }
 
 // Prints a vehicle's information. Also shows if service is due
@@ -144,12 +75,67 @@ bool registerVehicle(FleetManager& fleet)
 
     string vin, make, model, plate;
     int year = 0, mileage = 0;
-    if (!readLine("VIN: ", vin)
-        || !readLine("Make: ", make)
-        || !readLine("Model: ", model)
-        || !readInteger("Year: ", year)
-        || !readInteger("Mileage: ", mileage)
-        || !readLine("License plate (optional): ", plate)) {
+
+    while (true) {
+        if (!readLine("VIN: ", vin)) {
+            return false;
+        }
+        if (isBlank(vin)) {
+            cout << "VIN must not be blank.\n";
+            continue;
+        }
+        if (fleet.findVehicle(vin)) {
+            cout << "A vehicle with this VIN is already registered.\n";
+            continue;
+        }
+        break;
+    }
+
+    while (true) {
+        if (!readLine("Make: ", make)) {
+            return false;
+        }
+        if (isBlank(make)) {
+            cout << "Make must not be blank.\n";
+            continue;
+        }
+        break;
+    }
+
+    while (true) {
+        if (!readLine("Model: ", model)) {
+            return false;
+        }
+        if (isBlank(model)) {
+            cout << "Model must not be blank.\n";
+            continue;
+        }
+        break;
+    }
+
+    while (true) {
+        if (!readInteger("Year: ", year)) {
+            return false;
+        }
+        if (year < 0) {
+            cout << "Year must not be negative.\n";
+            continue;
+        }
+        break;
+    }
+
+    while (true) {
+        if (!readInteger("Mileage: ", mileage)) {
+            return false;
+        }
+        if (mileage < 0) {
+            cout << "Initial mileage must not be negative.\n";
+            continue;
+        }
+        break;
+    }
+
+    if (!readLine("License plate (optional): ", plate)) {
         return false;
     }
 
@@ -351,7 +337,7 @@ int main()
             case 6: listVehiclesNeedingService(fleet); break;
             case 7: removeVehicle(fleet); break;
             case 8:
-                cout << "Goodbye.\n";
+                cout << "Exiting.\n";
                 return 0;
             default:
                 cout << "Choose an option from 1 through 8.\n";

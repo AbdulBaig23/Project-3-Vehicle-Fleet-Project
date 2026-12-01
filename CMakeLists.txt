@@ -26,6 +26,7 @@ set(TEST_CASES
 )
 
 set(FLEET_SOURCES
+    src/checker.cpp
     src/MaintenanceSchedule.cpp
     src/MaintenanceRecord.cpp
     src/Vehicle.cpp
