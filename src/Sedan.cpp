@@ -49,3 +49,8 @@ Sedan::Sedan(std::string vin,
         MaintenanceSchedule("Engine Air Filter Replacement",
                             airFilterIntervalMiles, getMileage()));
 }
+
+std::string Sedan::getVehicleType() const
+{
+    return "Sedan";
+}

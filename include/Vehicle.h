@@ -57,6 +57,8 @@ public:
     bool isServiceRequired(const std::string& currentDate) const;
 
 private:
+    friend class FleetPersistenceManager;
+
     std::string licensePlate;
     std::string vin; // attributes stored in the vehicle
     std::string make;

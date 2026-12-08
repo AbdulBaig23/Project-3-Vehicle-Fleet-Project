@@ -41,6 +41,8 @@ public:
     void logServiceEvent(const std::string& vin, const MaintenanceRecord& record);
 
 private:
+    friend class FleetPersistenceManager;
+
     Vehicle& requireVehicle(const std::string& vin);
 
     std::unordered_map<std::string, std::unique_ptr<Vehicle>> vehicles;

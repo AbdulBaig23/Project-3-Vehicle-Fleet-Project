@@ -14,6 +14,8 @@ public:
           int year,
           int mileage,
           VehicleStatus status = VehicleStatus::AVAILABLE);
+
+    std::string getVehicleType() const override;
 };
 
 #endif // SEDAN_H

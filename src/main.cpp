@@ -1,4 +1,5 @@
 #include "FleetManager.h"
+#include "FleetPersistenceManager.h"
 #include "Checker.h"
 #include "Sedan.h"
 #include "ServiceDate.h"
@@ -14,6 +15,10 @@
 #include <utility>
 
 using namespace std;
+
+#ifndef FLEET_DATA_FILE_PATH
+#define FLEET_DATA_FILE_PATH "fleet_data.txt"
+#endif
 
 // Converts VehicleStatus value to a readable vehicle status
 const char* statusName(VehicleStatus status)
@@ -311,8 +316,17 @@ void printMenu()
 int main()
 {
     FleetManager fleet;
+    FleetPersistenceManager persistence(FLEET_DATA_FILE_PATH);
+    try {
+        persistence.load(fleet);
+    }
+    catch (const exception& error) {
+        cout << "Unable to load fleet data: " << error.what() << '\n';
+        return 1;
+    }
+
     cout << "Vehicle Fleet Maintenance Manager\n"
-        << "Note: fleet data is kept in memory and is cleared when the program exits.\n";
+        << "Fleet data is loaded from and saved to fleet_data.txt.\n";
 
     while (true) {
         printMenu();
@@ -330,13 +344,24 @@ int main()
                     cout << "\nExiting.\n";
                     return 0;
                 }
+                persistence.save(fleet);
                 break;
             case 3: viewVehicle(fleet); break;
-            case 4: updateVehicle(fleet); break;
-            case 5: logService(fleet); break;
+            case 4:
+                updateVehicle(fleet);
+                persistence.save(fleet);
+                break;
+            case 5:
+                logService(fleet);
+                persistence.save(fleet);
+                break;
             case 6: listVehiclesNeedingService(fleet); break;
-            case 7: removeVehicle(fleet); break;
+            case 7:
+                removeVehicle(fleet);
+                persistence.save(fleet);
+                break;
             case 8:
+                persistence.save(fleet);
                 cout << "Exiting.\n";
                 return 0;
             default:

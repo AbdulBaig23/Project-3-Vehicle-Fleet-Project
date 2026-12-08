@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <cstdio>
+
 #define main vehicle_fleet_application_main
 #include "../src/main.cpp"
 #undef main
@@ -16,6 +18,7 @@ public:
           oldCin_(cin.rdbuf(input_.rdbuf())),
           oldCout_(cout.rdbuf(output_.rdbuf()))
     {
+        std::remove(FLEET_DATA_FILE_PATH);
     }
 
     ~ConsoleRedirect()
@@ -26,6 +29,7 @@ public:
         cout.clear(oldCoutState_);
         cout.flags(oldCoutFlags_);
         cout.precision(oldCoutPrecision_);
+        std::remove(FLEET_DATA_FILE_PATH);
     }
 
     string output() const
@@ -197,7 +201,7 @@ TEST(MainUiTest, ApplicationContinuesRegistrationAfterBlankVin)
     const string output = console.output();
     EXPECT_NE(output.find("VIN must not be blank."), string::npos);
     EXPECT_NE(output.find("Vehicle registered."), string::npos);
-    EXPECT_NE(output.find("Vehicle | 2021 Toyota Camry | VIN: VIN-VALID"),
+    EXPECT_NE(output.find("Sedan | 2021 Toyota Camry | VIN: VIN-VALID"),
               string::npos);
     EXPECT_NE(output.find("Exiting."), string::npos);
 }
@@ -393,7 +397,7 @@ TEST(MainUiTest, RegistersListsAndExits)
 
     const string output = console.output();
     EXPECT_NE(output.find("Vehicle registered."), string::npos);
-    EXPECT_NE(output.find("Vehicle | 2021 Toyota Camry | VIN: VIN-001"),
+    EXPECT_NE(output.find("Sedan | 2021 Toyota Camry | VIN: VIN-001"),
               string::npos);
     EXPECT_NE(output.find("Exiting."), string::npos);
 }
@@ -424,7 +428,7 @@ TEST(MainUiTest, ListsVehiclesThatNeedService)
 
     const string output = console.output();
     EXPECT_NE(output.find("Mileage updated."), string::npos);
-    EXPECT_NE(output.find("Vehicle | 2021 Toyota Camry | VIN: VIN-DUE"),
+    EXPECT_NE(output.find("Sedan | 2021 Toyota Camry | VIN: VIN-DUE"),
               string::npos);
     EXPECT_NE(output.find("SERVICE DUE"), string::npos);
 }

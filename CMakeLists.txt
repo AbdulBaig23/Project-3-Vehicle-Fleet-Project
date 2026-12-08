@@ -22,6 +22,7 @@ set(TEST_CASES
     tests/MaintenanceRecord_tests.cpp
     tests/Sedan_tests.cpp
     tests/FleetManager_tests.cpp
+    tests/FleetPersistenceManager_tests.cpp
     tests/main_tests.cpp
 )
 
@@ -32,6 +33,7 @@ set(FLEET_SOURCES
     src/Vehicle.cpp
     src/Sedan.cpp
     src/FleetManager.cpp
+    src/FleetPersistenceManager.cpp
     src/Van.cpp
     src/Truck.cpp
 )
@@ -42,6 +44,9 @@ target_link_libraries(Vehicle_Manager_Test PRIVATE gtest_main)
 
 target_include_directories(Vehicle_Manager_Test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(Vehicle_Manager_Test PRIVATE cxx_std_14)
+target_compile_definitions(Vehicle_Manager_Test PRIVATE
+    FLEET_DATA_FILE_PATH=\"main_tests_fleet_data.txt\"
+)
 
 add_executable(Vehicle_Manager src/main.cpp ${FLEET_SOURCES})
 target_include_directories(Vehicle_Manager PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

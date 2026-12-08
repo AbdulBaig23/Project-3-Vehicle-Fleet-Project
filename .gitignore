@@ -1,3 +1,5 @@
 build/
+/build-ninja/
+/fleet_data.txt
 .vs/
 out/
