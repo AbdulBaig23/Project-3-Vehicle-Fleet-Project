@@ -50,6 +50,7 @@ public:
     const std::vector<MaintenanceRecord>& getMaintenanceHistory() const;
 
     // Logs the service and updates a matching schedule, if one exists.
+    // Throws std::invalid_argument if the record ID is already in this history.
     void logServiceEvent(const MaintenanceRecord& record);
 
     // No-argument check uses today's UTC date. The dated overload supports reports.

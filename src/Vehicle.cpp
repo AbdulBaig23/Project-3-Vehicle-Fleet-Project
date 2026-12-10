@@ -71,6 +71,13 @@ const std::vector<MaintenanceRecord>& Vehicle::getMaintenanceHistory() const
 
 void Vehicle::logServiceEvent(const MaintenanceRecord& record)
 {
+    for (const MaintenanceRecord& existing : maintenanceHistory) {
+        if (existing.getRecordId() == record.getRecordId()) {
+            throw std::invalid_argument(
+                "A service record with this ID already exists for this vehicle.");
+        }
+    }
+
     const int serviceMileage = record.getMileageAtService();
 
     if (serviceMileage > mileage) {

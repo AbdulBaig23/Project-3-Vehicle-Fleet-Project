@@ -37,7 +37,8 @@ public:
     void setVehicleStatus(const std::string& vin, VehicleStatus status);
 
     // Records completed service. Throws std::out_of_range for an unknown VIN
-    // or std::invalid_argument for a date after today (UTC).
+    // or std::invalid_argument for an invalid record, duplicate record ID in
+    // that vehicle's history, or a date after today (UTC).
     void logServiceEvent(const std::string& vin, const MaintenanceRecord& record);
 
 private:

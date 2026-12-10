@@ -277,6 +277,530 @@ TEST(MainUiTest, RegistrationReturnsFalseWhenInputEndsAfterVin)
     EXPECT_TRUE(fleet.listVehicles().empty());
 }
 
+TEST(MainUiTest, ServiceLogRetriesInvalidFieldsAtEachPrompt)
+{
+    const string today = fleet_detail::todayUtc();
+    ConsoleRedirect console(
+        "VIN-MISSING\n \t \nVIN-SERVICE\n"
+        "\nMR-RETRY\n"
+        " \t\nOil and Filter Change\n"
+        "2024-02-30\n9999-12-31\n" + today + "\n"
+        "-1\n1000\n-1\n500\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-SERVICE", "Toyota", "Camry", 2021, 1000));
+
+    logService(fleet);
+
+    const Vehicle* vehicle = fleet.findVehicle("VIN-SERVICE");
+    ASSERT_NE(vehicle, nullptr);
+    ASSERT_EQ(vehicle->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(vehicle->getMaintenanceHistory()[0].getRecordId(), "MR-RETRY");
+    EXPECT_EQ(vehicle->getMaintenanceHistory()[0].getServiceType(),
+              "Oil and Filter Change");
+    EXPECT_EQ(vehicle->getMaintenanceHistory()[0].getServiceDate(), today);
+    EXPECT_EQ(vehicle->getMaintenanceHistory()[0].getMileageAtService(), 1000);
+    EXPECT_EQ(vehicle->getMaintenanceHistory()[0].getCostCents(), 500);
+
+    const string output = console.output();
+    EXPECT_NE(output.find("No vehicle is registered with that VIN."), string::npos);
+    EXPECT_NE(output.find("VIN must not be blank."), string::npos);
+    EXPECT_NE(output.find("Record ID must not be blank."), string::npos);
+    EXPECT_NE(output.find("Service type must not be blank."), string::npos);
+    EXPECT_NE(output.find("Service date must be a valid date in YYYY-MM-DD format."),
+              string::npos);
+    EXPECT_NE(output.find("Completed service cannot have a future date."),
+              string::npos);
+    EXPECT_NE(output.find("Mileage at service must not be negative."),
+              string::npos);
+    EXPECT_NE(output.find("Service cost in cents must not be negative."),
+              string::npos);
+    EXPECT_NE(output.find("Service record saved."), string::npos);
+}
+
+TEST(MainUiTest, ServiceLogRetriesMileageAndDateInvalidForMatchingSchedule)
+{
+    ConsoleRedirect console(
+        "VIN-SCHEDULE\nMR-SCHEDULE\nAnnual Inspection\n"
+        "2024-12-31\n2025-01-01\n"
+        "4000\n10001\n6000\n500\n");
+    FleetManager fleet;
+    auto vehicle = make_unique<Sedan>(
+        "VIN-SCHEDULE", "Toyota", "Camry", 2021, 10000);
+    vehicle->addMaintenanceSchedule(
+        MaintenanceSchedule("Annual Inspection", 10000, 5000, 365, "2025-01-01"));
+    fleet.addVehicle(move(vehicle));
+
+    logService(fleet);
+
+    const Vehicle* loggedVehicle = fleet.findVehicle("VIN-SCHEDULE");
+    ASSERT_NE(loggedVehicle, nullptr);
+    ASSERT_EQ(loggedVehicle->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(loggedVehicle->getMaintenanceHistory()[0].getServiceDate(), "2025-01-01");
+    EXPECT_EQ(loggedVehicle->getMaintenanceHistory()[0].getMileageAtService(), 6000);
+
+    const string output = console.output();
+    EXPECT_NE(output.find("Service date precedes the last service."), string::npos);
+    EXPECT_NE(output.find("Service mileage precedes the last recorded service."),
+              string::npos);
+    EXPECT_NE(output.find("Service mileage cannot be greater than current vehicle mileage."),
+              string::npos);
+    EXPECT_NE(output.find("Service record saved."), string::npos);
+}
+
+TEST(MainUiTest, ServiceLogStopsAtVinPromptWhenInputEnds)
+{
+    ConsoleRedirect console("");
+    FleetManager fleet;
+
+    logService(fleet);
+
+    EXPECT_EQ(console.output().find("VIN: "), 0u);
+    EXPECT_EQ(console.output().find("Record ID: "), string::npos);
+}
+
+TEST(MainUiTest, ServiceLogStopsAtRecordIdPromptWhenInputEnds)
+{
+    ConsoleRedirect console("VIN-EOF\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-EOF", "Toyota", "Camry", 2021, 1000));
+
+    logService(fleet);
+
+    EXPECT_NE(console.output().find("Record ID: "), string::npos);
+    EXPECT_EQ(console.output().find("Service type"), string::npos);
+    EXPECT_TRUE(fleet.findVehicle("VIN-EOF")->getMaintenanceHistory().empty());
+}
+
+TEST(MainUiTest, ServiceLogStopsAtServiceTypePromptWhenInputEnds)
+{
+    ConsoleRedirect console("VIN-EOF\nMR-EOF\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-EOF", "Toyota", "Camry", 2021, 1000));
+
+    logService(fleet);
+
+    EXPECT_NE(console.output().find("Service type"), string::npos);
+    EXPECT_EQ(console.output().find("Service date"), string::npos);
+    EXPECT_TRUE(fleet.findVehicle("VIN-EOF")->getMaintenanceHistory().empty());
+}
+
+TEST(MainUiTest, ServiceLogStopsAtDatePromptWhenInputEnds)
+{
+    ConsoleRedirect console("VIN-EOF\nMR-EOF\nOil and Filter Change\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-EOF", "Toyota", "Camry", 2021, 1000));
+
+    logService(fleet);
+
+    EXPECT_NE(console.output().find("Service date"), string::npos);
+    EXPECT_EQ(console.output().find("Mileage at service"), string::npos);
+    EXPECT_TRUE(fleet.findVehicle("VIN-EOF")->getMaintenanceHistory().empty());
+}
+
+TEST(MainUiTest, ServiceLogStopsAtMileagePromptWhenInputEnds)
+{
+    ConsoleRedirect console(
+        "VIN-EOF\nMR-EOF\nOil and Filter Change\n2020-01-01\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-EOF", "Toyota", "Camry", 2021, 1000));
+
+    logService(fleet);
+
+    EXPECT_NE(console.output().find("Mileage at service"), string::npos);
+    EXPECT_EQ(console.output().find("Cost in cents"), string::npos);
+    EXPECT_TRUE(fleet.findVehicle("VIN-EOF")->getMaintenanceHistory().empty());
+}
+
+TEST(MainUiTest, ServiceLogStopsAtCostPromptWhenInputEnds)
+{
+    ConsoleRedirect console(
+        "VIN-EOF\nMR-EOF\nOil and Filter Change\n2020-01-01\n1000\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-EOF", "Toyota", "Camry", 2021, 1000));
+
+    logService(fleet);
+
+    EXPECT_NE(console.output().find("Cost in cents: "), string::npos);
+    EXPECT_EQ(console.output().find("Service record saved."), string::npos);
+    EXPECT_TRUE(fleet.findVehicle("VIN-EOF")->getMaintenanceHistory().empty());
+}
+
+TEST(MainUiTest, ServiceLogRetriesWhitespaceOnlyRecordId)
+{
+    ConsoleRedirect console(
+        "VIN-BLANK-ID\n \t\nMR-VALID\nOil and Filter Change\n"
+        "2020-01-01\n0\n0\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-BLANK-ID", "Toyota", "Camry", 2021, 0));
+
+    logService(fleet);
+
+    const Vehicle* vehicle = fleet.findVehicle("VIN-BLANK-ID");
+    ASSERT_EQ(vehicle->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(vehicle->getMaintenanceHistory()[0].getRecordId(), "MR-VALID");
+    EXPECT_NE(console.output().find("Record ID must not be blank."), string::npos);
+}
+
+TEST(MainUiTest, ServiceLogRetriesDuplicateRecordIdForSameVehicle)
+{
+    ConsoleRedirect console(
+        "VIN-DUPLICATE-ID\nMR-DUPLICATE\nMR-NEW\n"
+        "Oil and Filter Change\n2020-01-02\n1000\n50\n");
+    FleetManager fleet;
+    auto vehicle = make_unique<Sedan>(
+        "VIN-DUPLICATE-ID", "Toyota", "Camry", 2021, 1000);
+    vehicle->logServiceEvent(
+        MaintenanceRecord("MR-DUPLICATE", "Oil and Filter Change",
+                          "2020-01-01", 1000, 25));
+    fleet.addVehicle(move(vehicle));
+
+    logService(fleet);
+
+    const Vehicle* loggedVehicle = fleet.findVehicle("VIN-DUPLICATE-ID");
+    ASSERT_EQ(loggedVehicle->getMaintenanceHistory().size(), 2u);
+    EXPECT_EQ(loggedVehicle->getMaintenanceHistory()[0].getRecordId(),
+              "MR-DUPLICATE");
+    EXPECT_EQ(loggedVehicle->getMaintenanceHistory()[1].getRecordId(), "MR-NEW");
+    EXPECT_NE(console.output().find(
+                  "A service record with this ID already exists for this vehicle."),
+              string::npos);
+}
+
+TEST(MainUiTest, ServiceLogFindsDuplicateRecordIdBeyondFirstHistoryEntry)
+{
+    ConsoleRedirect console(
+        "VIN-HISTORY-IDS\nMR-SECOND\nMR-THIRD\n"
+        "Oil and Filter Change\n2020-01-03\n1000\n0\n");
+    FleetManager fleet;
+    auto vehicle = make_unique<Sedan>(
+        "VIN-HISTORY-IDS", "Toyota", "Camry", 2021, 1000);
+    vehicle->logServiceEvent(
+        MaintenanceRecord("MR-FIRST", "Legacy service", "2020-01-01", 0, 0));
+    vehicle->logServiceEvent(
+        MaintenanceRecord("MR-SECOND", "Legacy service", "2020-01-02", 0, 0));
+    fleet.addVehicle(move(vehicle));
+
+    logService(fleet);
+
+    const Vehicle* loggedVehicle = fleet.findVehicle("VIN-HISTORY-IDS");
+    ASSERT_EQ(loggedVehicle->getMaintenanceHistory().size(), 3u);
+    EXPECT_EQ(loggedVehicle->getMaintenanceHistory()[0].getRecordId(), "MR-FIRST");
+    EXPECT_EQ(loggedVehicle->getMaintenanceHistory()[1].getRecordId(), "MR-SECOND");
+    EXPECT_EQ(loggedVehicle->getMaintenanceHistory()[2].getRecordId(), "MR-THIRD");
+    EXPECT_NE(console.output().find(
+                  "A service record with this ID already exists for this vehicle."),
+              string::npos);
+}
+
+TEST(MainUiTest, ServiceLogAllowsSameRecordIdForDifferentVehicles)
+{
+    ConsoleRedirect console(
+        "VIN-SECOND\nMR-SHARED\nOil and Filter Change\n2020-01-02\n0\n0\n");
+    FleetManager fleet;
+    auto firstVehicle = make_unique<Sedan>(
+        "VIN-FIRST", "Toyota", "Camry", 2021, 0);
+    firstVehicle->logServiceEvent(
+        MaintenanceRecord("MR-SHARED", "Oil and Filter Change",
+                          "2020-01-01", 0, 0));
+    fleet.addVehicle(move(firstVehicle));
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-SECOND", "Honda", "Civic", 2022, 0));
+
+    logService(fleet);
+
+    ASSERT_EQ(fleet.findVehicle("VIN-FIRST")->getMaintenanceHistory().size(), 1u);
+    ASSERT_EQ(fleet.findVehicle("VIN-SECOND")->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(fleet.findVehicle("VIN-SECOND")
+                  ->getMaintenanceHistory()[0].getRecordId(),
+              "MR-SHARED");
+    EXPECT_EQ(console.output().find(
+                  "A service record with this ID already exists for this vehicle."),
+              string::npos);
+}
+
+TEST(MainUiTest, ServiceLogRetriesWhitespaceOnlyServiceType)
+{
+    ConsoleRedirect console(
+        "VIN-BLANK-TYPE\nMR-TYPE\n \t \nOil and Filter Change\n"
+        "2020-01-01\n0\n0\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-BLANK-TYPE", "Toyota", "Camry", 2021, 0));
+
+    logService(fleet);
+
+    const Vehicle* vehicle = fleet.findVehicle("VIN-BLANK-TYPE");
+    ASSERT_EQ(vehicle->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(vehicle->getMaintenanceHistory()[0].getServiceType(),
+              "Oil and Filter Change");
+    EXPECT_NE(console.output().find("Service type must not be blank."), string::npos);
+}
+
+TEST(MainUiTest, ServiceLogRequiresAnExactVinMatch)
+{
+    ConsoleRedirect console(
+        " VIN-EXACT\nVIN-EXACT\nMR-EXACT\nOil and Filter Change\n"
+        "2020-01-01\n0\n0\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-EXACT", "Toyota", "Camry", 2021, 0));
+
+    logService(fleet);
+
+    EXPECT_NE(console.output().find("No vehicle is registered with that VIN."),
+              string::npos);
+    ASSERT_EQ(fleet.findVehicle("VIN-EXACT")->getMaintenanceHistory().size(), 1u);
+}
+
+TEST(MainUiTest, ServiceLogRejectsUnscheduledServiceType)
+{
+    ConsoleRedirect console(
+        "VIN-UNSCHEDULED\nMR-UNSCHEDULED\nOne-off repair\n"
+        "Oil and Filter Change\n"
+        "2020-01-01\n1000\n0\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-UNSCHEDULED", "Toyota", "Camry", 2021, 1000));
+    const size_t scheduleCount =
+        fleet.findVehicle("VIN-UNSCHEDULED")->getMaintenanceSchedules().size();
+
+    logService(fleet);
+
+    const Vehicle* vehicle = fleet.findVehicle("VIN-UNSCHEDULED");
+    ASSERT_EQ(vehicle->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(vehicle->getMaintenanceSchedules().size(), scheduleCount);
+    EXPECT_EQ(vehicle->getMaintenanceHistory()[0].getServiceType(),
+              "Oil and Filter Change");
+    const string output = console.output();
+    EXPECT_NE(output.find("Oil and Filter Change"), string::npos);
+    EXPECT_NE(output.find("Tire Rotation"), string::npos);
+    EXPECT_NE(output.find(
+                  "Service type must match one of this vehicle's maintenance schedule names."),
+              string::npos);
+}
+
+template <typename VehicleType>
+void expectEveryScheduleNameCanBeLogged(const string& vin)
+{
+    const vector<string> serviceTypes = {
+        "Oil and Filter Change",
+        "Tire Rotation",
+        "Brake Inspection",
+        "Tire Replacement",
+        "Coolant Service",
+        "Engine Air Filter Replacement"
+    };
+    const string today = fleet_detail::todayUtc();
+    string input;
+    for (size_t i = 0; i < serviceTypes.size(); ++i) {
+        input += vin + "\nMR-" + to_string(i) + "\n" + serviceTypes[i]
+            + "\n" + today + "\n0\n0\n";
+    }
+
+    ConsoleRedirect console(input);
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<VehicleType>(
+        vin, "Test", "Model", 2021, 0));
+
+    for (size_t i = 0; i < serviceTypes.size(); ++i) {
+        logService(fleet);
+    }
+
+    const Vehicle* vehicle = fleet.findVehicle(vin);
+    ASSERT_EQ(vehicle->getMaintenanceHistory().size(), serviceTypes.size());
+    for (size_t i = 0; i < serviceTypes.size(); ++i) {
+        EXPECT_EQ(vehicle->getMaintenanceHistory()[i].getServiceType(),
+                  serviceTypes[i]);
+    }
+}
+
+TEST(MainUiTest, ServiceLogAcceptsEverySedanScheduleName)
+{
+    expectEveryScheduleNameCanBeLogged<Sedan>("VIN-SEDAN-SCHEDULES");
+}
+
+TEST(MainUiTest, ServiceLogAcceptsEveryTruckScheduleName)
+{
+    expectEveryScheduleNameCanBeLogged<Truck>("VIN-TRUCK-SCHEDULES");
+}
+
+TEST(MainUiTest, ServiceLogAcceptsEveryVanScheduleName)
+{
+    expectEveryScheduleNameCanBeLogged<Van>("VIN-VAN-SCHEDULES");
+}
+
+TEST(MainUiTest, ServiceLogRejectsCaseAndWhitespaceVariantsOfScheduleNames)
+{
+    ConsoleRedirect console(
+        "VIN-STRICT-TYPE\nMR-STRICT\n"
+        "oil and Filter Change\nOil and Filter Change \n"
+        "Oil and Filter Change\n2020-01-01\n0\n0\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-STRICT-TYPE", "Toyota", "Camry", 2021, 0));
+
+    logService(fleet);
+
+    const Vehicle* vehicle = fleet.findVehicle("VIN-STRICT-TYPE");
+    ASSERT_EQ(vehicle->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(vehicle->getMaintenanceHistory()[0].getServiceType(),
+              "Oil and Filter Change");
+    const string output = console.output();
+    const string error =
+        "Service type must match one of this vehicle's maintenance schedule names.";
+    EXPECT_NE(output.find(error), string::npos);
+    EXPECT_NE(output.find(error), output.rfind(error));
+}
+
+TEST(MainUiTest, ServiceLogOnlyAcceptsSchedulesFromSelectedVehicle)
+{
+    ConsoleRedirect console(
+        "VIN-LOCAL-SCHEDULE\nMR-LOCAL\nOther Vehicle Only\nLocal Service\n"
+        "2020-01-01\n0\n0\n");
+    FleetManager fleet;
+    auto selectedVehicle = make_unique<Sedan>(
+        "VIN-LOCAL-SCHEDULE", "Toyota", "Camry", 2021, 0);
+    selectedVehicle->addMaintenanceSchedule(
+        MaintenanceSchedule("Local Service", 100, 0));
+    auto otherVehicle = make_unique<Truck>(
+        "VIN-OTHER-SCHEDULE", "Ford", "F-150", 2021, 0);
+    otherVehicle->addMaintenanceSchedule(
+        MaintenanceSchedule("Other Vehicle Only", 100, 0, 365, "2025-01-01"));
+    fleet.addVehicle(move(selectedVehicle));
+    fleet.addVehicle(move(otherVehicle));
+
+    logService(fleet);
+
+    const Vehicle* vehicle = fleet.findVehicle("VIN-LOCAL-SCHEDULE");
+    ASSERT_EQ(vehicle->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(vehicle->getMaintenanceHistory()[0].getServiceType(), "Local Service");
+    EXPECT_NE(console.output().find("Local Service"), string::npos);
+    EXPECT_EQ(console.output().find("Other Vehicle Only"), string::npos);
+    EXPECT_NE(console.output().find(
+                  "Service type must match one of this vehicle's maintenance schedule names."),
+              string::npos);
+}
+
+TEST(MainUiTest, ServiceLogStopsAtServiceTypePromptAfterInvalidChoiceAndEof)
+{
+    ConsoleRedirect console(
+        "VIN-INVALID-EOF\nMR-INVALID-EOF\nNot a schedule\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-INVALID-EOF", "Toyota", "Camry", 2021, 0));
+
+    logService(fleet);
+
+    const string output = console.output();
+    EXPECT_NE(output.find(
+                  "Service type must match one of this vehicle's maintenance schedule names."),
+              string::npos);
+    EXPECT_EQ(output.find("Service date"), string::npos);
+    EXPECT_TRUE(fleet.findVehicle("VIN-INVALID-EOF")->getMaintenanceHistory().empty());
+}
+
+TEST(MainUiTest, ServiceLogAcceptsEarliestValidServiceDate)
+{
+    ConsoleRedirect console(
+        "VIN-EARLIEST\nMR-EARLIEST\nOil and Filter Change\n0001-01-01\n0\n0\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-EARLIEST", "Toyota", "Camry", 2021, 0));
+
+    logService(fleet);
+
+    ASSERT_EQ(fleet.findVehicle("VIN-EARLIEST")->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(fleet.findVehicle("VIN-EARLIEST")
+                  ->getMaintenanceHistory()[0].getServiceDate(),
+              "0001-01-01");
+}
+
+TEST(MainUiTest, ServiceLogRejectsNonLeapCenturyDateAndAcceptsLeapDay)
+{
+    ConsoleRedirect console(
+        "VIN-LEAP\nMR-LEAP\nOil and Filter Change\n"
+        "1900-02-29\n2000-02-29\n0\n0\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-LEAP", "Toyota", "Camry", 2021, 0));
+
+    logService(fleet);
+
+    ASSERT_EQ(fleet.findVehicle("VIN-LEAP")->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(fleet.findVehicle("VIN-LEAP")
+                  ->getMaintenanceHistory()[0].getServiceDate(),
+              "2000-02-29");
+    EXPECT_NE(console.output().find("Service date must be a valid date"),
+              string::npos);
+}
+
+TEST(MainUiTest, ServiceLogAcceptsMileageAndDateAtScheduleLowerBounds)
+{
+    ConsoleRedirect console(
+        "VIN-SCHEDULE-BOUND\nMR-SCHEDULE-BOUND\nAnnual Inspection\n"
+        "2025-01-01\n5000\n0\n");
+    FleetManager fleet;
+    auto vehicle = make_unique<Sedan>(
+        "VIN-SCHEDULE-BOUND", "Toyota", "Camry", 2021, 10000);
+    vehicle->addMaintenanceSchedule(
+        MaintenanceSchedule("Annual Inspection", 10000, 5000, 365, "2025-01-01"));
+    fleet.addVehicle(move(vehicle));
+
+    logService(fleet);
+
+    const Vehicle* loggedVehicle = fleet.findVehicle("VIN-SCHEDULE-BOUND");
+    ASSERT_EQ(loggedVehicle->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(loggedVehicle->getMaintenanceHistory()[0].getMileageAtService(), 5000);
+    EXPECT_EQ(loggedVehicle->getMaintenanceHistory()[0].getServiceDate(), "2025-01-01");
+}
+
+TEST(MainUiTest, ServiceLogRetriesMileageOverflowThenAcceptsIntMaximum)
+{
+    const string input = "VIN-MAX-MILEAGE\nMR-MAX-MILEAGE\nOil and Filter Change\n"
+        "2020-01-01\n2147483648\n2147483647\n0\n";
+    ConsoleRedirect console(input);
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-MAX-MILEAGE", "Toyota", "Camry", 2021,
+        numeric_limits<int>::max()));
+
+    logService(fleet);
+
+    ASSERT_EQ(fleet.findVehicle("VIN-MAX-MILEAGE")->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(fleet.findVehicle("VIN-MAX-MILEAGE")
+                  ->getMaintenanceHistory()[0].getMileageAtService(),
+              numeric_limits<int>::max());
+    EXPECT_NE(console.output().find("Please enter a whole number."), string::npos);
+}
+
+TEST(MainUiTest, ServiceLogRetriesCostOverflowThenAcceptsInt64Maximum)
+{
+    ConsoleRedirect console(
+        "VIN-MAX-COST\nMR-MAX-COST\nOil and Filter Change\n2020-01-01\n0\n"
+        "-1\n9223372036854775808\n9223372036854775807\n");
+    FleetManager fleet;
+    fleet.addVehicle(make_unique<Sedan>(
+        "VIN-MAX-COST", "Toyota", "Camry", 2021, 0));
+
+    logService(fleet);
+
+    ASSERT_EQ(fleet.findVehicle("VIN-MAX-COST")->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(fleet.findVehicle("VIN-MAX-COST")
+                  ->getMaintenanceHistory()[0].getCostCents(),
+              numeric_limits<int64_t>::max());
+    EXPECT_NE(console.output().find("Service cost in cents must not be negative."),
+              string::npos);
+    EXPECT_NE(console.output().find("Please enter a whole number of cents."),
+              string::npos);
+}
+
 TEST(MainUiTest, RegistrationDoesNotAddVehicleWhenInputEndsAtOptionalPlate)
 {
     ConsoleRedirect console(

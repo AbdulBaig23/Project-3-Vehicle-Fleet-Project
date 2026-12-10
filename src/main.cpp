@@ -258,14 +258,127 @@ void logService(FleetManager& fleet)
     string vin, recordId, serviceType, date;
     int mileage = 0;
     int64_t costCents = 0;
-    if (!readLine("VIN: ", vin)
-        || !readLine("Record ID: ", recordId)
-        || !readLine("Service type (match a schedule name to update it): ", serviceType)
-        || !readLine("Service date (YYYY-MM-DD): ", date)
-        || !readInteger("Mileage at service: ", mileage)
-        || !readInt64("Cost in cents: ", costCents)) {
-        return;
+    const Vehicle* vehicle = nullptr;
+
+    while (true) {
+        if (!readLine("VIN: ", vin)) {
+            return;
+        }
+        if (isBlank(vin)) {
+            cout << "VIN must not be blank.\n";
+            continue;
+        }
+        vehicle = fleet.findVehicle(vin);
+        if (!vehicle) {
+            cout << "No vehicle is registered with that VIN.\n";
+            continue;
+        }
+        break;
     }
+
+    while (true) {
+        if (!readLine("Record ID: ", recordId)) {
+            return;
+        }
+        if (isBlank(recordId)) {
+            cout << "Record ID must not be blank.\n";
+            continue;
+        }
+        bool duplicateRecordId = false;
+        for (const MaintenanceRecord& record : vehicle->getMaintenanceHistory()) {
+            if (record.getRecordId() == recordId) {
+                duplicateRecordId = true;
+                break;
+            }
+        }
+        if (duplicateRecordId) {
+            cout << "A service record with this ID already exists for this vehicle.\n";
+            continue;
+        }
+        break;
+    }
+
+    const MaintenanceSchedule* matchingSchedule = nullptr;
+    while (true) {
+        cout << "Available service types:\n";
+        for (const MaintenanceSchedule& schedule : vehicle->getMaintenanceSchedules()) {
+            cout << "  " << schedule.getServiceName() << '\n';
+        }
+        if (!readLine("Service type: ", serviceType)) {
+            return;
+        }
+        if (isBlank(serviceType)) {
+            cout << "Service type must not be blank.\n";
+            continue;
+        }
+        matchingSchedule = nullptr;
+        for (const MaintenanceSchedule& schedule : vehicle->getMaintenanceSchedules()) {
+            if (schedule.getServiceName() == serviceType) {
+                matchingSchedule = &schedule;
+                break;
+            }
+        }
+        if (!matchingSchedule) {
+            cout << "Service type must match one of this vehicle's maintenance schedule names.\n";
+            continue;
+        }
+        break;
+    }
+
+    while (true) {
+        if (!readLine("Service date (YYYY-MM-DD): ", date)) {
+            return;
+        }
+        try {
+            fleet_detail::serviceDay(date);
+        }
+        catch (const invalid_argument&) {
+            cout << "Service date must be a valid date in YYYY-MM-DD format.\n";
+            continue;
+        }
+        if (date > fleet_detail::todayUtc()) {
+            cout << "Completed service cannot have a future date.\n";
+            continue;
+        }
+        if (matchingSchedule && matchingSchedule->getIntervalDays() > 0
+            && date < matchingSchedule->getLastServiceDate()) {
+            cout << "Service date precedes the last service.\n";
+            continue;
+        }
+        break;
+    }
+
+    while (true) {
+        if (!readInteger("Mileage at service: ", mileage)) {
+            return;
+        }
+        if (mileage < 0) {
+            cout << "Mileage at service must not be negative.\n";
+            continue;
+        }
+        if (mileage > vehicle->getMileage()) {
+            cout << "Service mileage cannot be greater than current vehicle mileage.\n";
+            continue;
+        }
+        if (matchingSchedule
+            && mileage < matchingSchedule->getLastServiceMileage()) {
+            cout << "Service mileage precedes the last recorded service.\n";
+            continue;
+        }
+        break;
+    }
+
+    while (true) {
+        if (!readInt64("Cost in cents: ", costCents)) {
+            return;
+        }
+        if (costCents < 0) {
+            cout << "Service cost in cents must not be negative.\n";
+            continue;
+        }
+        break;
+    }
+
     const MaintenanceRecord record(recordId, serviceType, date, mileage, costCents);
     fleet.logServiceEvent(vin, record);
     cout << "Service record saved.\n";

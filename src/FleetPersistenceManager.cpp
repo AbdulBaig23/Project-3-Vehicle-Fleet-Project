@@ -181,6 +181,12 @@ bool FleetPersistenceManager::load(FleetManager& fleet) const
                     "vehicle data references an unknown VIN.");
             }
             Vehicle& vehicle = *entry->second;
+            for (const MaintenanceRecord& existing : vehicle.maintenanceHistory) {
+                if (existing.getRecordId() == recordId) {
+                    throw invalidFileLine(lineNumber,
+                        "duplicate service record ID for vehicle.");
+                }
+            }
             vehicle.maintenanceHistory.emplace_back(recordId, serviceType,
                 serviceDate, mileageAtService, costCents);
         }

@@ -141,3 +141,33 @@ TEST_F(VehicleTest, LoggingServiceResetsDueMileageButKeepsScheduleAndHistory)
     vehicle.updateMileage(20000);
     EXPECT_TRUE(vehicle.isServiceRequired());
 }
+
+TEST_F(VehicleTest, RejectsDuplicateServiceRecordIdsWithoutChangingHistory)
+{
+    Vehicle vehicle("VIN001", "Toyota", "Camry", 2021, 15000);
+    const MaintenanceRecord record(
+        "MR-001", "Inspection", "2026-11-16", 15000, 5000);
+    vehicle.logServiceEvent(record);
+
+    EXPECT_THROW(vehicle.logServiceEvent(record), std::invalid_argument);
+
+    ASSERT_EQ(vehicle.getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(vehicle.getMaintenanceHistory()[0].getRecordId(), "MR-001");
+}
+
+TEST_F(VehicleTest, DuplicateRecordIdDoesNotUpdateMatchingSchedule)
+{
+    Vehicle vehicle("VIN001", "Toyota", "Camry", 2021, 15000);
+    vehicle.addMaintenanceSchedule(
+        MaintenanceSchedule("Oil Change", 5000, 10000));
+    vehicle.logServiceEvent(MaintenanceRecord(
+        "MR-001", "Oil Change", "2025-01-01", 12000, 5000));
+
+    EXPECT_THROW(vehicle.logServiceEvent(MaintenanceRecord(
+                     "MR-001", "Oil Change", "2025-02-01", 15000, 7000)),
+                 std::invalid_argument);
+
+    ASSERT_EQ(vehicle.getMaintenanceHistory().size(), 1u);
+    ASSERT_EQ(vehicle.getMaintenanceSchedules().size(), 1u);
+    EXPECT_EQ(vehicle.getMaintenanceSchedules()[0].getLastServiceMileage(), 12000);
+}
