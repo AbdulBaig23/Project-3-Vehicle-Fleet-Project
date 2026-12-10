@@ -103,3 +103,62 @@ TEST(FleetPersistenceManagerTest, InvalidFileDoesNotReplaceExistingFleet)
 
     std::remove(persistenceTestFile);
 }
+
+TEST(FleetPersistenceManagerTest, RejectsDuplicateRecordIdsWithinAVehicleHistory)
+{
+    {
+        std::ofstream output(persistenceTestFile);
+        ASSERT_TRUE(output.is_open());
+        output << "FLEET 1\n"
+            << "VEHICLE \"Sedan\" \"VIN-DUP\" \"Toyota\" \"Camry\" "
+            << "2021 1000 0 \"\"\n"
+            << "RECORD \"VIN-DUP\" \"MR-001\" \"Oil and Filter Change\" "
+            << "\"2025-01-01\" 1000 0\n"
+            << "RECORD \"VIN-DUP\" \"MR-001\" \"Oil and Filter Change\" "
+            << "\"2025-01-02\" 1000 0\n";
+    }
+
+    FleetPersistenceManager persistence(persistenceTestFile);
+    FleetManager fleet;
+    fleet.addVehicle(std::make_unique<Sedan>(
+        "VIN-KEEP", "Honda", "Civic", 2020, 1000));
+
+    EXPECT_THROW(persistence.load(fleet), std::runtime_error);
+    ASSERT_EQ(fleet.listVehicles().size(), 1u);
+    EXPECT_NE(fleet.findVehicle("VIN-KEEP"), nullptr);
+
+    std::remove(persistenceTestFile);
+}
+
+TEST(FleetPersistenceManagerTest, AllowsSameRecordIdInDifferentVehicleHistories)
+{
+    {
+        std::ofstream output(persistenceTestFile);
+        ASSERT_TRUE(output.is_open());
+        output << "FLEET 1\n"
+            << "VEHICLE \"Sedan\" \"VIN-FIRST\" \"Toyota\" \"Camry\" "
+            << "2021 1000 0 \"\"\n"
+            << "VEHICLE \"Sedan\" \"VIN-SECOND\" \"Honda\" \"Civic\" "
+            << "2022 1000 0 \"\"\n"
+            << "RECORD \"VIN-FIRST\" \"MR-SHARED\" \"Oil and Filter Change\" "
+            << "\"2025-01-01\" 1000 0\n"
+            << "RECORD \"VIN-SECOND\" \"MR-SHARED\" \"Oil and Filter Change\" "
+            << "\"2025-01-01\" 1000 0\n";
+    }
+
+    FleetPersistenceManager persistence(persistenceTestFile);
+    FleetManager fleet;
+
+    ASSERT_TRUE(persistence.load(fleet));
+
+    ASSERT_EQ(fleet.findVehicle("VIN-FIRST")->getMaintenanceHistory().size(), 1u);
+    ASSERT_EQ(fleet.findVehicle("VIN-SECOND")->getMaintenanceHistory().size(), 1u);
+    EXPECT_EQ(fleet.findVehicle("VIN-FIRST")
+                  ->getMaintenanceHistory()[0].getRecordId(),
+              "MR-SHARED");
+    EXPECT_EQ(fleet.findVehicle("VIN-SECOND")
+                  ->getMaintenanceHistory()[0].getRecordId(),
+              "MR-SHARED");
+
+    std::remove(persistenceTestFile);
+}
